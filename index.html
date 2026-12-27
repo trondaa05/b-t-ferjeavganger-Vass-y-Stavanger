@@ -129,7 +129,7 @@ li.cx .tm{text-decoration:line-through;opacity:.6}
   <p class="note">
     Bilferja (rute 898) går fra Vassøy ferjekai, ca. 18 min (ca. 20 min med ny rute fra 1. januar 2027). Hurtigbåten (rute 800, Byøyene) går fra Vassøy hurtigbåtkai, og noen turer går en runde innom andre øyer først.
     Reserverutetabellen er kontrollert mot Kolumbus sine rutetabeller 27. desember 2026. Julaften, 1. og 2. juledag, nyttårsaften og 1. januar har egne tider.
-    Avganger, forsinkelser og innstillinger for i dag og de to neste dagene hentes fra Entur. Uten nett vises rutetabellen.
+    Avganger, forsinkelser og innstillinger for i dag og de to neste dagene hentes fra Entur. Bilferjas posisjon og faktiske avgangstider er data fra Kystverket, <a href="https://www.barentswatch.no">levert av BarentsWatch</a>. Uten nett vises rutetabellen.
     Trykk på en avgang for å se hvor båten er og hvilke stopp turen har (fra Entur). Legg appen på Hjem-skjermen: Del › Legg til på Hjem-skjerm. Mer info hos <a href="https://www.kolumbus.no/reise/rutetabeller/bat-og-ferje/byoyene/">Kolumbus</a> eller <a href="https://entur.no">Entur</a>.
   </p>
 </div>
@@ -251,6 +251,38 @@ async function loadRT(){
   render();
 }
 
+// ---- Bilferjas faktiske avganger, fra AIS-mellomtjeneren (ais/worker.js) ----
+const AIS_URL="https://vassoy-ais.trond-aadnesen.workers.dev/";
+let AT=null;
+async function loadAIS(){
+  try{
+    const r=await fetch(AIS_URL+"turer"); if(!r.ok)throw new Error(r.status);
+    const j=await r.json(); if(!Array.isArray(j.trips))throw new Error("data");
+    AT={trips:j.trips.map(t=>({side:t.from==="V"?"VS":"SV",ts:t.dep,dep:parts(new Date(t.dep*1000)),arr:t.arr?fmt(parts(new Date(t.arr*1000)).min):null})),now:j.now,at:Date.now()};
+  }catch(e){console.warn("AIS:",e);return}
+  render();
+}
+// Kobler hver bilferjeavgang i dag til den faktiske avgangen nærmest i tid (4 min før til 30 min etter rutetid)
+function addAIS(list,date){
+  if(!AT||date!==ymdOff(0))return list;
+  const now=oslo().min, acts=AT.trips.filter(a=>a.side===dir&&ymd(a.dep)===date);
+  const fresh=AT.now&&Date.now()/1000-AT.now.seen<6*60&&Date.now()-AT.at<3*60000;
+  // «Ikke gått ennå» krever at ferja er sett etter rutetid, ellers kan den nettopp ha gått uten at vi vet det
+  const seen=AT.now?parts(new Date(AT.now.seen*1000)).min:0;
+  return list.map(x=>{
+    if(x.k!=="f")return x;
+    const near=(a,m)=>Math.abs(a.dep.min-m);
+    const a=acts.filter(a=>a.dep.min>=x.m-4&&a.dep.min<=x.m+30&&!list.some(y=>y!==x&&y.k==="f"&&near(a,y.m)<near(a,x.m))).sort((p,q)=>near(p,x.m)-near(q,x.m))[0];
+    const base=x.rt||{stops:[],order:""}, dur=x.arr?(toM(x.arr)-x.m+1440)%1440:null;
+    let delay, wait=false, arr=x.arr;
+    if(a){delay=a.dep.min-x.m; arr=a.arr||(dur!=null?fmt(a.dep.min+dur):x.arr)}
+    else if(fresh&&!base.cx&&seen-x.m>=2&&now-x.m<=30){delay=now-x.m; wait=true; if(dur!=null)arr=fmt(now+dur)}
+    else return x;
+    const exp=fmt(x.m+delay), stops=base.stops.map((q,i,l)=>({...q,t:i===0?exp:i===l.length-1?arr:q.t}));
+    return {...x,arr,rt:{...base,delay,exp,stops,cx:false,live:true,ais:true,wait,landed:!!(a&&a.arr)}};
+  });
+}
+
 function staticTrips(off){
   const dt=dateFor(off), t=dayType(dt), out=[];
   for(const k of ["f","b"]){
@@ -272,6 +304,7 @@ function trips(off){
     live=true;
     list=RT.trips.filter(x=>x.dir===dir&&x.date===date&&(type==="all"||type===x.k)).map(x=>({k:x.k,dep:x.dep,arr:x.arr,m:x.m,rt:x}));
   }else list=staticTrips(off);
+  list=addAIS(list,date);
   return {list:list.sort((a,b)=>a.m-b.m||(a.k>b.k?1:-1)),t,dt,live};
 }
 const label=k=>k==="f"?'<span class="tag f">Bilferje</span>':'<span class="tag b">Hurtigbåt</span>';
@@ -279,7 +312,7 @@ const wait=m=>m<60?m+" min":Math.floor(m/60)+" t"+(m%60?" "+m%60+" min":"");
 const effM=x=>x.rt&&x.rt.delay?x.m+x.rt.delay:x.m;
 // Fortid/framtid for teksten: gått = avgangstiden er passert, framme = ankomsttiden er passert
 const gone=x=>dayOff===0&&effM(x)<oslo().min;
-const arrived=x=>{if(!x.arr||!gone(x))return false;const a=toM(x.arr);return (a<effM(x)?a+1440:a)<oslo().min};
+const arrived=x=>{if(!x.arr||!gone(x))return false;if(x.rt&&x.rt.ais)return x.rt.landed;const a=toM(x.arr);return (a<effM(x)?a+1440:a)<oslo().min};
 
 function upcoming(n){
   const o=oslo(), res=[];
@@ -326,7 +359,7 @@ function render(){
     const a=up[0];
     $("nlabel").textContent=a.off===0?"Neste avgang":a.off===1?"Neste avgang i morgen":"Neste avgang "+DAYN[dateFor(a.off).getUTCDay()];
     $("ntime").innerHTML=a.rt&&a.rt.delay>=2?`${a.rt.exp}<s>${a.dep}</s>`:a.dep;
-    $("nin").textContent=(a.until===0?"går nå":"om "+wait(a.until))+(a.rt&&a.rt.delay>=2?` (${a.rt.delay} min forsinket)`:"");
+    $("nin").textContent=(a.rt&&a.rt.wait?"ikke gått ennå":a.until===0?"går nå":"om "+wait(a.until))+(a.rt&&a.rt.delay>=2?` (${a.rt.delay} min forsinket)`:"");
     $("ntag").innerHTML=label(a.k)+(a.arr&&!(a.rt&&a.rt.delay>=2)?` <span style="color:#9fc3d3;font-size:14px">fremme ${a.arr}</span>`:"")+(a.rt&&a.rt.live?` <span style="color:#9fc3d3;font-size:14px">· sanntid</span>`:"");
     const rest=up.slice(1).map(x=>`${x.rt&&x.rt.delay>=2?x.rt.exp:x.dep} ${x.k==="f"?"bilferje":"hurtigbåt"}`).join("  ·  ");
     $("nalt").textContent=rest?"Deretter: "+rest:"";
@@ -361,7 +394,7 @@ function openSheet(x){
   const from=dir==="VS"?"Vassøy":"Stavanger", to=dir==="VS"?"Stavanger":"Vassøy", rt=x.rt;
   $("shT").textContent=`${x.k==="f"?"Bilferje":"Hurtigbåt"} ${x.dep}`;
   const past=gone(x), there=arrived(x);
-  let st=rt?(rt.cx?`<b class="cxl">${past?"Gikk ikke, innstilt":"Innstilt"}</b>`:rt.delay>=2?`<b class="late">${rt.delay} min forsinket, ${past?"gikk":"går ca."} ${rt.exp}</b>`:rt.live?(past?"Gikk i rute":"I rute (sanntid)"):past?"Skulle gå "+x.dep+" (ingen sanntid)":"Ruteplan"):past?"Skulle gå "+x.dep+" (rutetabell, ikke sanntid)":"Rutetabell, ikke sanntid";
+  let st=rt?(rt.cx?`<b class="cxl">${past?"Gikk ikke, innstilt":"Innstilt"}</b>`:rt.wait?`<b class="late">Ikke gått ennå, ${rt.delay} min forsinket</b>`:rt.ais&&past&&rt.delay<2?`Gikk ${rt.exp}`+(rt.delay<-1?` (${-rt.delay} min før rutetid)`:", i rute"):rt.delay>=2?`<b class="late">${rt.delay} min forsinket, ${past?"gikk":"går ca."} ${rt.exp}</b>`:rt.live?(past?"Gikk i rute":"I rute (sanntid)"):past?"Skulle gå "+x.dep+" (ingen sanntid)":"Ruteplan"):past?"Skulle gå "+x.dep+" (rutetabell, ikke sanntid)":"Rutetabell, ikke sanntid";
   $("shB").innerHTML=`<p>${from} → ${to}${x.arr&&!(rt&&rt.cx)?(there?(rt&&rt.live?", var fremme ":", planlagt fremme "):", fremme ca. ")+x.arr:""}</p><p>${st}</p><p>Linje ${x.k==="f"?"898":"800"}</p>`+(rt&&rt.order&&past?`<p>Måtte bestilles${rt.noOrder?" (bestilling ikke mottatt)":""}.</p>`:rt&&rt.order?`<p><b>Må bestilles${rt.noOrder?" (bestilling ikke mottatt)":""}.</b> ${esc(rt.order)} <a href="tel:+4747756220" style="color:var(--bat)">477 56 220</a></p>`:"");
   $("shS").innerHTML=rt&&rt.stops.length?`<h3>Stopp på turen</h3>`+rt.stops.map(q=>`<div${q.skip?' class="skip"':""}><b>${q.skip?"–":esc(q.t)}</b><span>${esc(q.n)}${q.skip?" ("+(there?"ikke anløpt":"anløpes ikke")+(q.skip==="o"?", ingen bestilling":"")+")":""}</span></div>`).join("")+(rt.stops.length>2&&!there?`<p class="mapinfo">Småstoppene mellom Vassøy og byen kan være cirkatider og bare ved behov.</p>`:""):"";
   $("ov").hidden=false;
@@ -392,8 +425,7 @@ async function showMap(){
   setTimeout(()=>map.invalidateSize(),50);
   clearInterval(mapTimer); await updateBoat(); mapTimer=setInterval(updateBoat,15000);
 }
-// Bilferja finnes ikke i Entur sine posisjoner. AIS-mellomtjeneren (ais/worker.js) brukes når adressen er satt.
-const AIS_URL="https://vassoy-ais.trond-aadnesen.workers.dev/";
+// Bilferja finnes ikke i Entur sine posisjoner, så den hentes fra AIS-mellomtjeneren
 // Bare båter på sambandet Vassøy-Fiskepirterminalen med fersk posisjon. Den som er i fart velges først.
 // Ligger begge stille, velges den nærmest en av ferjekaiene (reserveferja ligger fortøyd et stykke unna).
 const FQUAY=[[58.998375,5.782465],[58.97212,5.740109]];
@@ -404,7 +436,7 @@ function pickFerry(list){
 }
 async function updateBoat(){
   const x=cur; if(!x)return;
-  if(x.k==="f"&&AIS_URL){
+  if(x.k==="f"){
     try{
       const r=await fetch(AIS_URL); if(!r.ok)throw new Error(r.status);
       const a=pickFerry(await r.json());
@@ -445,11 +477,11 @@ $("list").addEventListener("click",pickLi);
 $("list").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();pickLi(e)}});
 $("pastbtn").addEventListener("click",()=>{showPast=!showPast;store.set("vs-past",showPast?"1":"0");render()});
 $("day").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;dayOff=+b.dataset.v;renderDays();render()});
-$("rf").addEventListener("click",loadRT);
-renderDays();render();loadRT();
+$("rf").addEventListener("click",()=>{loadRT();loadAIS()});
+renderDays();render();loadRT();loadAIS();
 setInterval(()=>{if(!document.hidden)render()},20000);
-setInterval(()=>{if(!document.hidden)loadRT()},60000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){renderDays();loadRT()}});
+setInterval(()=>{if(!document.hidden){loadRT();loadAIS()}},60000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){renderDays();loadRT();loadAIS()}});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
 </script>
