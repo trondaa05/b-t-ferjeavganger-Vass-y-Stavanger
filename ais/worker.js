@@ -50,12 +50,26 @@ async function positions(env) {
   return last;
 }
 
+async function track(env, mmsi) {
+  const r = await fetch("https://historic.ais.barentswatch.no/v1/historic/trackslast24hours/" + mmsi, {
+    headers: { Authorization: "Bearer " + (await getToken(env)) },
+  });
+  if (!r.ok) throw new Error("spor " + r.status);
+  return (await r.json())
+    .map((v) => [Math.round(new Date(v.msgtime) / 1000), v.latitude, v.longitude, v.speedOverGround])
+    .sort((a, b) => a[0] - b[0]);
+}
+
 export default {
   async fetch(req, env) {
     const headers = { "Access-Control-Allow-Origin": ORIGIN, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
     if (req.method !== "GET") return new Response('{"error":"method"}', { status: 405, headers });
     if (!env.AIS_CLIENT_ID || !env.AIS_CLIENT_SECRET) return new Response('{"error":"nøkler mangler"}', { status: 503, headers });
     try {
+      if (new URL(req.url).pathname === "/spor") {
+        const t = await Promise.all(FERRIES.map((m) => track(env, m)));
+        return new Response(JSON.stringify(t), { headers });
+      }
       return new Response(JSON.stringify(await positions(env)), { headers });
     } catch (e) {
       return new Response(JSON.stringify({ error: String(e.message) }), { status: 502, headers });
