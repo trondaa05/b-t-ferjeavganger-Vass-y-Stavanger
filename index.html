@@ -42,6 +42,7 @@ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-
 .big span{font:500 22px/1.2 "Barlow Condensed",sans-serif;color:#d6e8ef}
 .tag{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600;white-space:nowrap}
 .tag.f{background:#ff6a4d;color:#2a0a04}.tag.b{background:#39d0bf;color:#032a26}
+.alt:empty{display:none}
 .alt{margin:10px 0 0;font-size:15px;color:#d6e8ef}
 .wave{display:block;width:calc(100% + 40px);margin:14px -20px 0;height:34px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
@@ -354,15 +355,14 @@ function render(){
   $("sit").hidden=!sits.length;
   $("sit").innerHTML=sits.map(s=>`<p><b>${s.k==="f"?"Bilferje":"Hurtigbåt"}: ${esc(s.t)}</b>${s.d&&s.d!==s.t?"<br>"+esc(s.d):""}</p>`).join("");
 
-  const up=upcoming(3);
+  const up=upcoming(1);
   if(up.length){
     const a=up[0];
     $("nlabel").textContent=a.off===0?"Neste avgang":a.off===1?"Neste avgang i morgen":"Neste avgang "+DAYN[dateFor(a.off).getUTCDay()];
     $("ntime").innerHTML=a.rt&&a.rt.delay>=2?`${a.rt.exp}<s>${a.dep}</s>`:a.dep;
     $("nin").textContent=(a.rt&&a.rt.wait?"ikke gått ennå":a.until===0?"går nå":"om "+wait(a.until))+(a.rt&&a.rt.delay>=2?` (${a.rt.delay} min forsinket)`:"");
     $("ntag").innerHTML=label(a.k)+(a.arr&&!(a.rt&&a.rt.delay>=2)?` <span style="color:#9fc3d3;font-size:14px">fremme ${a.arr}</span>`:"")+(a.rt&&a.rt.live?` <span style="color:#9fc3d3;font-size:14px">· sanntid</span>`:"");
-    const rest=up.slice(1).map(x=>`${x.rt&&x.rt.delay>=2?x.rt.exp:x.dep} ${x.k==="f"?"bilferje":"hurtigbåt"}`).join("  ·  ");
-    $("nalt").textContent=rest?"Deretter: "+rest:"";
+    $("nalt").textContent="";
   }else{$("ntime").textContent="–";$("nin").textContent="";$("ntag").innerHTML="";$("nalt").textContent="Ingen flere avganger funnet.";}
 
   const {list,t,live}=trips(dayOff);
