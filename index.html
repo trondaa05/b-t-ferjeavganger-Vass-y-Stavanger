@@ -106,7 +106,7 @@ li.cx .tm{text-decoration:line-through;opacity:.6}
   <p class="note">
     Bilferja (rute 898) går fra Vassøy ferjekai, ca. 18 min. Hurtigbåten (rute 800, Byøyene) går fra Vassøy hurtigbåtkai, og noen turer går en runde innom andre øyer først.
     Rutetider gjelder fra 9. desember 2026. Julaften, 1. og 2. juledag, nyttårsaften og 1. januar har egne tider.
-    Sanntid (forsinkelser og innstillinger) hentes fra Entur for de neste 24 timene. Uten nett vises rutetabellen.
+    Avganger, forsinkelser og innstillinger for i dag og de to neste dagene hentes fra Entur. Uten nett vises rutetabellen.
     Legg appen på Hjem-skjermen: Del › Legg til på Hjem-skjerm. Mer info hos <a href="https://www.kolumbus.no/reise/rutetabeller/bat-og-ferje/byoyene/">Kolumbus</a> eller <a href="https://entur.no">Entur</a>.
   </p>
 </div>
@@ -156,60 +156,80 @@ function dayType(dt){
 }
 
 // ---- Sanntid fra Entur ----
-const STOPS={V:["NSR:StopPlace:26216","NSR:StopPlace:26219"],S:["NSR:StopPlace:28232","NSR:StopPlace:28229"]};
+// Henter alle anløp ved Vassøy (ferjekai + hurtigbåtkai) for i dag og to dager fram, med hele turen,
+// og finner Fiskepirterminalen før (fra byen) eller etter (til byen) Vassøy i samme tur.
+const VSTOPS=["NSR:StopPlace:26216","NSR:StopPlace:26219"];
+const isCity=sp=>sp&&(/^NSR:StopPlace:(28232|28229)$/.test(sp.id)||/fiskepir/i.test(sp.name||""));
 const LINE={"898":"f","800":"b"};
 let RT=null, RTtime=null, RTerr=false, SIT=[];
-const Q=`query($ids:[String]!){stopPlaces(ids:$ids){id estimatedCalls(numberOfDepartures:150,timeRange:86400,arrivalDeparture:departures,includeCancelledTrips:true){aimedDepartureTime expectedDepartureTime aimedArrivalTime expectedArrivalTime cancellation realtime destinationDisplay{frontText} serviceJourney{line{publicCode}} situations{summary{value language} description{value language}}}}}`;
+const C="quay{stopPlace{id name}} aimedArrivalTime expectedArrivalTime aimedDepartureTime expectedDepartureTime cancellation realtime";
+const Q=`query($ids:[String]!,$start:DateTime!,$d0:Date!,$d1:Date!,$d2:Date!){stopPlaces(ids:$ids){id estimatedCalls(startTime:$start,timeRange:259200,numberOfDepartures:400,arrivalDeparture:both,includeCancelledTrips:true){date cancellation serviceJourney{id line{publicCode} a:estimatedCalls(date:$d0){${C}} b:estimatedCalls(date:$d1){${C}} c:estimatedCalls(date:$d2){${C}}} situations{summary{value language} description{value language}}}}}`;
+function osloMidnightISO(){
+  const now=new Date(), o=parts(now);
+  const off=Math.round((Date.UTC(o.y,o.mo-1,o.d,Math.floor(o.min/60),o.min%60,o.sec)-now.getTime())/60000);
+  return new Date(Date.UTC(o.y,o.mo-1,o.d)-off*60000).toISOString();
+}
+function mkTrip(k,dir,depCall,arrCall,cx){
+  const aD=depCall.aimedDepartureTime||depCall.aimedArrivalTime, eD=depCall.expectedDepartureTime||depCall.expectedArrivalTime||aD;
+  const eA=arrCall.expectedArrivalTime||arrCall.aimedArrivalTime||arrCall.aimedDepartureTime;
+  const a=parts(new Date(aD)), e=parts(new Date(eD));
+  const delay=Math.round((new Date(eD)-new Date(aD))/60000)||0;
+  return {k,dir,date:ymd(a),dep:fmt(a.min),m:a.min,exp:fmt(e.min),delay,arr:eA?fmt(parts(new Date(eA)).min):null,
+    cx:!!(cx||depCall.cancellation||arrCall.cancellation),live:!!depCall.realtime};
+}
 async function loadRT(){
   $("rtt").textContent="Henter sanntid…";
   try{
+    const days=[0,1,2].map(ymdOff);
     const r=await fetch("https://api.entur.io/journey-planner/v3/graphql",{method:"POST",
       headers:{"Content-Type":"application/json","ET-Client-Name":"privat-vassoyferje"},
-      body:JSON.stringify({query:Q,variables:{ids:[...STOPS.V,...STOPS.S]}})});
+      body:JSON.stringify({query:Q,variables:{ids:VSTOPS,start:osloMidnightISO(),d0:days[0],d1:days[1],d2:days[2]}})});
     if(!r.ok)throw new Error(r.status);
-    const j=await r.json(); if(!j.data)throw new Error("data");
+    const j=await r.json(); if(!j.data||!j.data.stopPlaces)throw new Error("data");
     const m=new Map(), sit=new Map();
-    for(const sp of j.data.stopPlaces||[]){
+    const pick=a=>(a||[]).find(x=>/^(no|nb|nob)$/i.test(x.language||""))?.value||(a||[])[0]?.value||"";
+    for(const sp of j.data.stopPlaces){
       if(!sp)continue;
-      const side=STOPS.V.includes(sp.id)?"VS":"SV";
       for(const c of sp.estimatedCalls||[]){
-        const k=LINE[c.serviceJourney?.line?.publicCode]; if(!k)continue;
-        const a=parts(new Date(c.aimedDepartureTime)), e=parts(new Date(c.expectedDepartureTime||c.aimedDepartureTime));
-        const key=`${k}|${side}|${ymd(a)}|${fmt(a.min)}`;
-        const dest=c.destinationDisplay?.frontText||"";
-        m.set(key,{k,side,date:ymd(a),dep:fmt(a.min),exp:fmt(e.min),delay:Math.round((new Date(c.expectedDepartureTime)-new Date(c.aimedDepartureTime))/60000)||0,
-          cx:!!c.cancellation,live:!!c.realtime,dest});
-        for(const s of c.situations||[]){
-          const pick=a=>(a||[]).find(x=>/^(no|nb|nob)$/i.test(x.language||""))?.value||(a||[])[0]?.value||"";
-          const t=pick(s.summary), d=pick(s.description); if(t||d)sit.set(t+d,{k,t,d});
-        }
+        const sj=c.serviceJourney, k=LINE[sj?.line?.publicCode]; if(!k)continue;
+        const calls=sj[["a","b","c"][days.indexOf(c.date)]]; if(!calls)continue;
+        const vi=calls.findIndex(x=>VSTOPS.includes(x.quay?.stopPlace?.id)); if(vi<0)continue;
+        let bi=-1; for(let i=vi-1;i>=0;i--)if(isCity(calls[i].quay?.stopPlace)){bi=i;break}
+        let ai=-1; for(let i=vi+1;i<calls.length;i++)if(isCity(calls[i].quay?.stopPlace)){ai=i;break}
+        const trips=[];
+        if(bi>=0)trips.push(mkTrip(k,"SV",calls[bi],calls[vi],c.cancellation));
+        if(ai>=0)trips.push(mkTrip(k,"VS",calls[vi],calls[ai],c.cancellation));
+        for(const t of trips)m.set(`${t.k}|${t.dir}|${t.date}|${t.dep}`,t);
+        for(const s of c.situations||[]){const t=pick(s.summary), d=pick(s.description); if(t||d)sit.set(t+d,{k,t,d})}
       }
     }
-    RT=m; SIT=[...sit.values()]; RTtime=new Date(); RTerr=false;
-  }catch(err){RTerr=true}
+    if(!m.size)throw new Error("tom");
+    RT={trips:[...m.values()],days}; SIT=[...sit.values()]; RTtime=new Date(); RTerr=false;
+  }catch(err){RTerr=true; console.warn("Entur:",err)}
   render();
 }
 
-function trips(off){
-  const dt=dateFor(off), t=dayType(dt), date=ymdOff(off), out=[], used=new Set();
+function staticTrips(off){
+  const dt=dateFor(off), t=dayType(dt), out=[];
   for(const k of ["f","b"]){
     if(type!=="all"&&type!==k)continue;
     for(const r of D[k][dir][t.k]){
       const [dep,arr,n]=typeof r==="string"?[r,add18(r)]:r;
       if(n==="xm"&&t.wd===1)continue;
       if(n==="om"&&t.wd!==1)continue;
-      const key=`${k}|${dir}|${date}|${dep}`, rt=RT?.get(key); if(rt)used.add(key);
-      out.push({k,dep,arr,m:toM(dep),rt});
+      out.push({k,dep,arr,m:toM(dep)});
     }
   }
-  // Ekstra avganger som bare finnes i sanntid (bilferja, eller alt fra Vassøy)
-  if(RT)for(const [key,rt] of RT){
-    if(used.has(key)||rt.side!==dir||rt.date!==date)continue;
-    if(type!=="all"&&type!==rt.k)continue;
-    if(rt.k==="b"&&dir==="SV")continue; // kan ikke vite om båten fra byen går innom Vassøy
-    out.push({k:rt.k,dep:rt.dep,arr:null,m:toM(rt.dep),rt,extra:true});
-  }
-  return {list:out.sort((a,b)=>a.m-b.m||(a.k>b.k?1:-1)),t,dt};
+  return out;
+}
+function trips(off){
+  const dt=dateFor(off), t=dayType(dt), date=ymdOff(off);
+  let list, live=false;
+  if(RT&&RT.days.includes(date)){
+    live=true;
+    list=RT.trips.filter(x=>x.dir===dir&&x.date===date&&(type==="all"||type===x.k)).map(x=>({k:x.k,dep:x.dep,arr:x.arr,m:x.m,rt:x}));
+  }else list=staticTrips(off);
+  return {list:list.sort((a,b)=>a.m-b.m||(a.k>b.k?1:-1)),t,dt,live};
 }
 const label=k=>k==="f"?'<span class="tag f">Bilferje</span>':'<span class="tag b">Hurtigbåt</span>';
 const wait=m=>m<60?m+" min":Math.floor(m/60)+" t"+(m%60?" "+m%60+" min":"");
@@ -266,7 +286,7 @@ function render(){
     $("nalt").textContent=rest?"Deretter: "+rest:"";
   }else{$("ntime").textContent="–";$("nin").textContent="";$("ntag").innerHTML="";$("nalt").textContent="Ingen flere avganger funnet.";}
 
-  const {list,t}=trips(dayOff);
+  const {list,t,live}=trips(dayOff);
   let nextMarked=false;
   const pastN=dayOff===0?list.filter(x=>effM(x)<o.min).length:0;
   const pb=$("pastbtn");pb.hidden=!pastN;
@@ -275,14 +295,15 @@ function render(){
     let cls=x.rt&&x.rt.cx?"cx":"";
     if(dayOff===0){if(effM(x)<o.min)cls+=" past";else if(!nextMarked&&!cls){cls="next";nextMarked=true}}
     const pier=x.k==="f"?(dir==="VS"?"Vassøy ferjekai":"Fiskepirterminalen"):(dir==="VS"?"Vassøy hurtigbåtkai":"Fiskepirterminalen");
-    let head=x.arr?"Fremme "+x.arr:x.extra?"Ekstra avgang":"Rundtur";
+    let head=x.arr?"Fremme "+x.arr:"Rundtur";
     if(x.rt&&x.rt.cx)head='<span class="cxl">Innstilt</span>';
     else if(x.rt&&x.rt.delay>=2)head=`<span class="late">${x.rt.delay} min forsinket</span>`;
     return `<li class="${cls}"><span class="tm">${timeHTML(x)}</span><span class="info"><b>${head}</b><br>${pier}</span>${label(x.k)}</li>`;
   });
   let pre="";
-  if(t.special)pre='<li><span class="info" style="grid-column:1/-1"><b>Egne helligdagstider i dag.</b> Sjekk Kolumbus før du reiser.</span></li>';
-  if(t.holiday)pre='<li><span class="info" style="grid-column:1/-1"><b>Helligdag:</b> søndagsruter.</span></li>';
+  if(!live)pre='<li><span class="info" style="grid-column:1/-1"><b>Rutetabell, ikke sanntid.</b> Tidene kan avvike, særlig rundt helligdager og ved ruteendringer.</span></li>';
+  if(!live&&t.special)pre='<li><span class="info" style="grid-column:1/-1"><b>Egne helligdagstider i dag.</b> Sjekk Kolumbus før du reiser.</span></li>';
+  if(!live&&t.holiday)pre='<li><span class="info" style="grid-column:1/-1"><b>Helligdag:</b> søndagsruter.</span></li>';
   $("list").innerHTML=pre+(items.join("")||'<li class="empty">Ingen flere avganger i dag.</li>');
 }
 
