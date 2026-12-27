@@ -393,7 +393,7 @@ async function showMap(){
   clearInterval(mapTimer); await updateBoat(); mapTimer=setInterval(updateBoat,15000);
 }
 // Bilferja finnes ikke i Entur sine posisjoner. AIS-mellomtjeneren (ais/worker.js) brukes når adressen er satt.
-const AIS_URL="";
+const AIS_URL="https://vassoy-ais.trond-aadnesen.workers.dev/";
 // Bare båter på sambandet Vassøy-Fiskepirterminalen med fersk posisjon. Den som er i fart velges først.
 function pickFerry(list){
   return list.filter(a=>a.lat>58.965&&a.lat<59.005&&a.lon>5.725&&a.lon<5.80&&Date.now()-new Date(a.time)<15*60000)
