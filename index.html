@@ -392,8 +392,24 @@ async function showMap(){
   setTimeout(()=>map.invalidateSize(),50);
   clearInterval(mapTimer); await updateBoat(); mapTimer=setInterval(updateBoat,15000);
 }
+// Bilferja finnes ikke i Entur sine posisjoner. AIS-mellomtjeneren (ais/worker.js) brukes når adressen er satt.
+const AIS_URL="";
+// Bare båter på sambandet Vassøy-Fiskepirterminalen med fersk posisjon. Den som er i fart velges først.
+function pickFerry(list){
+  return list.filter(a=>a.lat>58.965&&a.lat<59.005&&a.lon>5.725&&a.lon<5.80&&Date.now()-new Date(a.time)<15*60000)
+    .sort((a,b)=>((b.knots||0)>1)-((a.knots||0)>1)||new Date(b.time)-new Date(a.time))[0];
+}
 async function updateBoat(){
   const x=cur; if(!x)return;
+  if(x.k==="f"&&AIS_URL){
+    try{
+      const r=await fetch(AIS_URL); if(!r.ok)throw new Error(r.status);
+      const a=pickFerry(await r.json());
+      if(cur!==x)return;
+      if(a){boatLayer.clearLayers();return drawBoat(x,{lat:a.lat,lon:a.lon,dir:a.course,knots:a.knots,time:a.time,who:"Bilferja"+(a.name?" ("+a.name[0]+a.name.slice(1).toLowerCase()+")":""),src:"Kystverket, levert av BarentsWatch"})}
+    }catch(e){console.warn("AIS:",e)}
+    if(cur!==x)return;
+  }
   const q=`query($l:String){vehicles(lineRef:$l){vehicleId lastUpdated location{latitude longitude} bearing speed serviceJourney{id}}}`;
   let v=[];
   try{
@@ -406,14 +422,17 @@ async function updateBoat(){
   const fresh=v.filter(a=>Date.now()-new Date(a.lastUpdated)<45*60000);
   const best=mine||fresh[0];
   boatLayer.clearLayers();
-  if(!best){$("mapInfo").textContent=x.k==="f"?"Entur har ikke posisjonen til bilferja nå. Åpne livekartet under for å se den.":"Ingen posisjon for hurtigbåten akkurat nå. Den er trolig ved kai eller ikke i drift.";map.setView([58.986,5.761],13);return}
-  const ll=[best.location.latitude,best.location.longitude], col=x.k==="f"?"#e2533a":"#14a596";
-  const icon=L.divIcon({className:"boat",iconSize:[26,26],html:`<div style="background:${col};transform:rotate(${best.bearing||0}deg)">▲</div>`});
+  if(!best){$("mapInfo").textContent=x.k==="f"?"Posisjonen til bilferja er ikke tilgjengelig her nå. Åpne livekartet under for å se den.":"Ingen posisjon for hurtigbåten akkurat nå. Den er trolig ved kai eller ikke i drift.";map.setView([58.986,5.761],13);return}
+  drawBoat(x,{lat:best.location.latitude,lon:best.location.longitude,dir:best.bearing,knots:best.speed!=null?best.speed*1.94384:null,time:best.lastUpdated,
+    who:mine?"Denne turen":"Siste posisjon for "+(x.k==="f"?"bilferja":"hurtigbåten"),src:"Entur"});
+}
+function drawBoat(x,b){
+  const ll=[b.lat,b.lon], col=x.k==="f"?"#e2533a":"#14a596";
+  const icon=L.divIcon({className:"boat",iconSize:[26,26],html:`<div style="background:${col};transform:rotate(${Number(b.dir)||0}deg)">▲</div>`});
   L.marker(ll,{icon}).addTo(boatLayer); setLive(ll[0],ll[1],14);
   map.fitBounds(L.latLngBounds([ll,...PLACES.map(q=>[q[1],q[2]])]),{padding:[34,34],maxZoom:14});
-  const age=Math.max(0,Math.round((Date.now()-new Date(best.lastUpdated))/60000));
-  const kn=best.speed!=null?`, ${Math.round(best.speed*1.94384)} knop`:"";
-  $("mapInfo").textContent=(mine?"Denne turen":"Siste posisjon for "+(x.k==="f"?"bilferja":"hurtigbåten"))+`: oppdatert for ${age} min siden${kn}. Kilde: Entur.`;
+  const age=Math.max(0,Math.round((Date.now()-new Date(b.time))/60000));
+  $("mapInfo").textContent=`${b.who}: oppdatert for ${age} min siden${b.knots!=null?`, ${Math.round(b.knots)} knop`:""}. Kilde: ${b.src}.`;
 }
 $("shX").addEventListener("click",closeSheet);
 $("ov").addEventListener("click",e=>{if(e.target===$("ov"))closeSheet()});

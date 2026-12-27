@@ -1,0 +1,7 @@
+# Mellomtjener for bilferjas AIS-posisjon (Cloudflare Workers).
+# Nøklene AIS_CLIENT_ID og AIS_CLIENT_SECRET legges inn som Secrets i Cloudflare, aldri i dette repoet.
+name = "vassoy-ais"
+main = "ais/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+keep_vars = true
