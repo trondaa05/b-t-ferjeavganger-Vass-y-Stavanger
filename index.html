@@ -57,6 +57,7 @@ li[data-i]{cursor:pointer}li[data-i]:active{background:color-mix(in srgb,var(--i
 .boat{background:none;border:0}
 .boat div{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:14px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .sh{max-height:92vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.sh .live{display:grid;place-items:center;min-height:48px;margin:10px 0 4px;border-radius:14px;background:var(--sea);border:1px solid var(--line);color:#fff;text-decoration:none;font-weight:600}
 .stops{margin:12px 0 4px}.stops h3{font:600 15px Barlow,sans-serif;margin:0 0 4px}
 .stops div{display:flex;gap:14px;padding:5px 0;border-top:1px solid var(--line);font-size:15px}
 .stops .skip{color:var(--mute)}
@@ -120,6 +121,7 @@ li.cx .tm{text-decoration:line-through;opacity:.6}
   <ol id="list"></ol>
   <div class="ov" id="ov" hidden><div class="sh" role="dialog" aria-modal="true" aria-labelledby="shT">
     <h2 id="shT"></h2><div id="shB"></div><div id="map"></div><p class="mapinfo" id="mapInfo"></p>
+    <a class="live" id="shLive" target="_blank" rel="noopener">Åpne livekart (RundtNorge)</a>
     <div class="stops" id="shS"></div>
     <button id="shX">Lukk</button>
   </div></div>
@@ -359,12 +361,14 @@ function openSheet(x){
   $("shB").innerHTML=`<p>${from} → ${to}${x.arr?", fremme ca. "+x.arr:""}</p><p>${st}</p><p>Linje ${x.k==="f"?"898":"800"}</p>`+(rt&&rt.order?`<p><b>Må bestilles${rt.noOrder?" (bestilling ikke mottatt)":""}.</b> ${esc(rt.order)} <a href="tel:+4747756220" style="color:var(--bat)">477 56 220</a></p>`:"");
   $("shS").innerHTML=rt&&rt.stops.length?`<h3>Stopp på turen</h3>`+rt.stops.map(q=>`<div${q.skip?' class="skip"':""}><b>${q.skip?"–":esc(q.t)}</b><span>${esc(q.n)}${q.skip?" ("+q.skip+")":""}</span></div>`).join("")+(rt.stops.length>2?`<p class="mapinfo">Småstoppene mellom Vassøy og byen kan være cirkatider og bare ved behov.</p>`:""):"";
   $("ov").hidden=false;
-  cur=x; showMap();
+  setLive(58.98716,5.77,13); cur=x; showMap();
 }
 const closeSheet=()=>{$("ov").hidden=true;cur=null;clearInterval(mapTimer)};
 // ---- Kart med båtposisjon fra Entur (AIS) ----
 const LREF={f:"KOL:Line:8_5960",b:"KOL:Line:8_5200"};
 const PLACES=[["Vassøy",58.9984,5.7824],["Fiskepirterminalen",58.9723,5.7400]];
+// RundtNorge: gratis og reklamefritt livekart, kan bare lenkes til (tillater ikke innbygging)
+const setLive=(la,lo,z)=>{$("shLive").href=`https://rundtnorge.no/#@${la.toFixed(5)},${lo.toFixed(5)},${z}z&lag=transit,ships,ferries,stops,labels`};
 let map=null, boatLayer=null, cur=null, mapTimer=null, lfLoading=null;
 function loadLeaflet(){
   if(window.L)return Promise.resolve();
@@ -401,7 +405,7 @@ async function updateBoat(){
   if(!best){$("mapInfo").textContent=`Ingen posisjon for ${x.k==="f"?"bilferja":"hurtigbåten"} akkurat nå. Båten er trolig ved kai eller ikke i drift ennå.`;map.setView([58.986,5.761],13);return}
   const ll=[best.location.latitude,best.location.longitude], col=x.k==="f"?"#e2533a":"#14a596";
   const icon=L.divIcon({className:"boat",iconSize:[26,26],html:`<div style="background:${col};transform:rotate(${best.bearing||0}deg)">▲</div>`});
-  L.marker(ll,{icon}).addTo(boatLayer);
+  L.marker(ll,{icon}).addTo(boatLayer); setLive(ll[0],ll[1],14);
   map.fitBounds(L.latLngBounds([ll,...PLACES.map(q=>[q[1],q[2]])]),{padding:[34,34],maxZoom:14});
   const age=Math.max(0,Math.round((Date.now()-new Date(best.lastUpdated))/60000));
   const kn=best.speed!=null?`, ${Math.round(best.speed*1.94384)} knop`:"";
