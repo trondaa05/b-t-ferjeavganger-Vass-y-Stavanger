@@ -50,14 +50,66 @@ async function positions(env) {
   return last;
 }
 
+// ---- Faktiske turer, regnet ut fra ferjas spor siste døgn ----
+const QUAYS = { V: [58.998375, 5.782465], S: [58.97212, 5.740109] };
+const AT_QUAY_M = 110; // ferja ligger 30-60 m fra kaipunktet, reserveferja ligger fortøyd 150 m unna
+const TRIPS_CACHE_MS = 30000;
+let lastTrips = null, lastTripsAt = 0;
+
+function quayOf(p) {
+  if (p.knots > 1.6) return null;
+  for (const k in QUAYS) {
+    const q = QUAYS[k];
+    if (Math.hypot((p.lat - q[0]) * 111320, (p.lon - q[1]) * 57400) < AT_QUAY_M) return k;
+  }
+  return null;
+}
+
+// Punktene kommer omtrent hvert minutt. Avgang og ankomst settes midt mellom punktene før og etter.
+export function findTrips(pts) {
+  const trips = [];
+  let quay = null, open = null, prev = null;
+  for (const p of pts) {
+    const q = quayOf(p);
+    if (q) {
+      if (open) {
+        if (q !== open.from) trips.push({ ...open, arr: Math.round((prev.t + p.t) / 2) });
+        open = null;
+      }
+      quay = q;
+    } else if (quay && prev) {
+      open = { from: quay, dep: Math.round((prev.t + p.t) / 2) };
+      quay = null;
+    }
+    prev = p;
+  }
+  if (open) trips.push({ ...open, arr: null });
+  return { trips, at: quay, seen: prev ? prev.t : 0 };
+}
+
 async function track(env, mmsi) {
   const r = await fetch("https://historic.ais.barentswatch.no/v1/historic/trackslast24hours/" + mmsi, {
     headers: { Authorization: "Bearer " + (await getToken(env)) },
   });
+  if (r.status === 401) token = null;
   if (!r.ok) throw new Error("spor " + r.status);
   return (await r.json())
-    .map((v) => [Math.round(new Date(v.msgtime) / 1000), v.latitude, v.longitude, v.speedOverGround])
-    .sort((a, b) => a[0] - b[0]);
+    .filter((v) => v.latitude != null && v.longitude != null)
+    .map((v) => ({ t: Math.round(new Date(v.msgtime) / 1000), lat: v.latitude, lon: v.longitude, knots: v.speedOverGround || 0 }))
+    .sort((a, b) => a.t - b.t);
+}
+
+// Tider er sekunder siden 1970. "now" er ferja som sist gikk en tur.
+async function ferryTrips(env) {
+  if (lastTrips && Date.now() - lastTripsAt < TRIPS_CACHE_MS) return lastTrips;
+  const all = await Promise.all(FERRIES.map(async (m) => ({ mmsi: m, ...findTrips(await track(env, m)) })));
+  const active = all.filter((v) => v.trips.length).sort((a, b) => b.trips.at(-1).dep - a.trips.at(-1).dep)[0];
+  lastTrips = {
+    trips: all.flatMap((v) => v.trips).sort((a, b) => a.dep - b.dep),
+    now: active ? { mmsi: active.mmsi, at: active.at, seen: active.seen } : null,
+  };
+  lastTripsAt = Date.now();
+  return lastTrips;
 }
 
 export default {
@@ -66,10 +118,7 @@ export default {
     if (req.method !== "GET") return new Response('{"error":"method"}', { status: 405, headers });
     if (!env.AIS_CLIENT_ID || !env.AIS_CLIENT_SECRET) return new Response('{"error":"nøkler mangler"}', { status: 503, headers });
     try {
-      if (new URL(req.url).pathname === "/spor") {
-        const t = await Promise.all(FERRIES.map((m) => track(env, m)));
-        return new Response(JSON.stringify(t), { headers });
-      }
+      if (new URL(req.url).pathname === "/turer") return new Response(JSON.stringify(await ferryTrips(env)), { headers });
       return new Response(JSON.stringify(await positions(env)), { headers });
     } catch (e) {
       return new Response(JSON.stringify({ error: String(e.message) }), { status: 502, headers });
