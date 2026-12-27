@@ -406,7 +406,7 @@ async function updateBoat(){
   const fresh=v.filter(a=>Date.now()-new Date(a.lastUpdated)<45*60000);
   const best=mine||fresh[0];
   boatLayer.clearLayers();
-  if(!best){$("mapInfo").textContent=`Ingen posisjon for ${x.k==="f"?"bilferja":"hurtigbåten"} akkurat nå. Båten er trolig ved kai eller ikke i drift ennå.`;map.setView([58.986,5.761],13);return}
+  if(!best){$("mapInfo").textContent=x.k==="f"?"Entur har ikke posisjonen til bilferja nå. Åpne livekartet under for å se den.":"Ingen posisjon for hurtigbåten akkurat nå. Den er trolig ved kai eller ikke i drift.";map.setView([58.986,5.761],13);return}
   const ll=[best.location.latitude,best.location.longitude], col=x.k==="f"?"#e2533a":"#14a596";
   const icon=L.divIcon({className:"boat",iconSize:[26,26],html:`<div style="background:${col};transform:rotate(${best.bearing||0}deg)">▲</div>`});
   L.marker(ll,{icon}).addTo(boatLayer); setLive(ll[0],ll[1],14);
