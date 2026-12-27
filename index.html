@@ -214,7 +214,7 @@ function mkTrip(k,dir,depCall,arrCall,sj,leg){
     cx:!!(depCall.cancellation||(arrCall.cancellation&&!(dir==="VS"&&depCall.actualDepartureTime))),
     order:(dir==="VS"?depCall:arrCall).bookingArrangements?.bookingNote||"",noOrder:noOrder(dir==="VS"?depCall:arrCall),live:!!depCall.realtime,sj,
     stops:leg.map((c,i)=>{const t=i===0?eD:(c.expectedArrivalTime||c.aimedArrivalTime||c.expectedDepartureTime||c.aimedDepartureTime);
-      return {skip:c.cancellation&&c!==depCall&&c!==arrCall?"ikke anløp":noOrder(c)||c.notExpectedArrival?"ikke anløp, ingen bestilling":"",t:t?fmt(parts(new Date(t)).min):"",n:(c.quay?.stopPlace?.name||"").replace(/ (hurtigbåtkai|ferjekai)$/i,"")}})};
+      return {skip:c.cancellation&&c!==depCall&&c!==arrCall?"x":noOrder(c)||c.notExpectedArrival?"o":"",t:t?fmt(parts(new Date(t)).min):"",n:(c.quay?.stopPlace?.name||"").replace(/ (hurtigbåtkai|ferjekai)$/i,"")}})};
 }
 async function loadRT(){
   $("rtt").textContent="Henter sanntid…";
@@ -277,6 +277,9 @@ function trips(off){
 const label=k=>k==="f"?'<span class="tag f">Bilferje</span>':'<span class="tag b">Hurtigbåt</span>';
 const wait=m=>m<60?m+" min":Math.floor(m/60)+" t"+(m%60?" "+m%60+" min":"");
 const effM=x=>x.rt&&x.rt.delay?x.m+x.rt.delay:x.m;
+// Fortid/framtid for teksten: gått = avgangstiden er passert, framme = ankomsttiden er passert
+const gone=x=>dayOff===0&&effM(x)<oslo().min;
+const arrived=x=>{if(!x.arr||!gone(x))return false;const a=toM(x.arr);return (a<effM(x)?a+1440:a)<oslo().min};
 
 function upcoming(n){
   const o=oslo(), res=[];
@@ -338,11 +341,11 @@ function render(){
     let cls=x.rt&&x.rt.cx?"cx":"";
     if(dayOff===0){if(effM(x)<o.min)cls+=" past";else if(!nextMarked&&!cls){cls="next";nextMarked=true}}
     const pier=x.k==="f"?(dir==="VS"?"Vassøy ferjekai":"Fiskepirterminalen"):(dir==="VS"?"Vassøy hurtigbåtkai":"Fiskepirterminalen");
-    let head=x.arr?"Fremme "+x.arr:"Rundtur";
+    let head=x.arr?(arrived(x)?(x.rt&&x.rt.live?"Var fremme ":"Planlagt fremme "):"Fremme ")+x.arr:"Rundtur";
     if(x.rt&&x.rt.cx)head='<span class="cxl">Innstilt</span>';
-    else if(x.rt&&x.rt.delay>=2)head=`<span class="late">${x.rt.delay} min forsinket</span>`;
+    else if(x.rt&&x.rt.delay>=2)head=`<span class="late">${gone(x)?"Gikk ":""}${x.rt.delay} min forsinket</span>`;
     shown.push(x);
-    return `<li class="${cls}" data-i="${shown.length-1}" role="button" tabindex="0"><span class="tm">${timeHTML(x)}</span><span class="info"><b>${head}</b><br>${pier}${x.rt&&x.rt.order?" · må bestilles":""}</span>${label(x.k)}</li>`;
+    return `<li class="${cls}" data-i="${shown.length-1}" role="button" tabindex="0"><span class="tm">${timeHTML(x)}</span><span class="info"><b>${head}</b><br>${pier}${x.rt&&x.rt.order?(gone(x)?" · måtte bestilles":" · må bestilles"):""}</span>${label(x.k)}</li>`;
   });
   let pre="";
   if(!live)pre='<li><span class="info" style="grid-column:1/-1"><b>Rutetabell, ikke sanntid.</b> Tidene kan avvike, særlig rundt helligdager og ved ruteendringer.</span></li>';
@@ -357,9 +360,10 @@ $("type").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)
 function openSheet(x){
   const from=dir==="VS"?"Vassøy":"Stavanger", to=dir==="VS"?"Stavanger":"Vassøy", rt=x.rt;
   $("shT").textContent=`${x.k==="f"?"Bilferje":"Hurtigbåt"} ${x.dep}`;
-  let st=rt?(rt.cx?'<b class="cxl">Innstilt</b>':rt.delay>=2?`<b class="late">${rt.delay} min forsinket, går ca. ${rt.exp}</b>`:rt.live?"I rute (sanntid)":"Ruteplan"):"Rutetabell, ikke sanntid";
-  $("shB").innerHTML=`<p>${from} → ${to}${x.arr?", fremme ca. "+x.arr:""}</p><p>${st}</p><p>Linje ${x.k==="f"?"898":"800"}</p>`+(rt&&rt.order?`<p><b>Må bestilles${rt.noOrder?" (bestilling ikke mottatt)":""}.</b> ${esc(rt.order)} <a href="tel:+4747756220" style="color:var(--bat)">477 56 220</a></p>`:"");
-  $("shS").innerHTML=rt&&rt.stops.length?`<h3>Stopp på turen</h3>`+rt.stops.map(q=>`<div${q.skip?' class="skip"':""}><b>${q.skip?"–":esc(q.t)}</b><span>${esc(q.n)}${q.skip?" ("+q.skip+")":""}</span></div>`).join("")+(rt.stops.length>2?`<p class="mapinfo">Småstoppene mellom Vassøy og byen kan være cirkatider og bare ved behov.</p>`:""):"";
+  const past=gone(x), there=arrived(x);
+  let st=rt?(rt.cx?`<b class="cxl">${past?"Gikk ikke, innstilt":"Innstilt"}</b>`:rt.delay>=2?`<b class="late">${rt.delay} min forsinket, ${past?"gikk":"går ca."} ${rt.exp}</b>`:rt.live?(past?"Gikk i rute":"I rute (sanntid)"):past?"Skulle gå "+x.dep+" (ingen sanntid)":"Ruteplan"):past?"Skulle gå "+x.dep+" (rutetabell, ikke sanntid)":"Rutetabell, ikke sanntid";
+  $("shB").innerHTML=`<p>${from} → ${to}${x.arr&&!(rt&&rt.cx)?(there?(rt&&rt.live?", var fremme ":", planlagt fremme "):", fremme ca. ")+x.arr:""}</p><p>${st}</p><p>Linje ${x.k==="f"?"898":"800"}</p>`+(rt&&rt.order&&past?`<p>Måtte bestilles${rt.noOrder?" (bestilling ikke mottatt)":""}.</p>`:rt&&rt.order?`<p><b>Må bestilles${rt.noOrder?" (bestilling ikke mottatt)":""}.</b> ${esc(rt.order)} <a href="tel:+4747756220" style="color:var(--bat)">477 56 220</a></p>`:"");
+  $("shS").innerHTML=rt&&rt.stops.length?`<h3>Stopp på turen</h3>`+rt.stops.map(q=>`<div${q.skip?' class="skip"':""}><b>${q.skip?"–":esc(q.t)}</b><span>${esc(q.n)}${q.skip?" ("+(there?"ikke anløpt":"anløpes ikke")+(q.skip==="o"?", ingen bestilling":"")+")":""}</span></div>`).join("")+(rt.stops.length>2&&!there?`<p class="mapinfo">Småstoppene mellom Vassøy og byen kan være cirkatider og bare ved behov.</p>`:""):"";
   $("ov").hidden=false;
   setLive(58.98716,5.77,13); cur=x; showMap();
 }
