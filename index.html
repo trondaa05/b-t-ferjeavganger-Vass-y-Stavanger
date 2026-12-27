@@ -104,8 +104,8 @@ li.cx .tm{text-decoration:line-through;opacity:.6}
   <ol id="list"></ol>
 
   <p class="note">
-    Bilferja (rute 898) går fra Vassøy ferjekai, ca. 18 min. Hurtigbåten (rute 800, Byøyene) går fra Vassøy hurtigbåtkai, og noen turer går en runde innom andre øyer først.
-    Rutetider gjelder fra 9. desember 2026. Julaften, 1. og 2. juledag, nyttårsaften og 1. januar har egne tider.
+    Bilferja (rute 898) går fra Vassøy ferjekai, ca. 18 min (ca. 20 min med ny rute fra 1. januar 2027). Hurtigbåten (rute 800, Byøyene) går fra Vassøy hurtigbåtkai, og noen turer går en runde innom andre øyer først.
+    Reserverutetabellen er kontrollert mot Kolumbus sine rutetabeller 27. desember 2026. Julaften, 1. og 2. juledag, nyttårsaften og 1. januar har egne tider.
     Avganger, forsinkelser og innstillinger for i dag og de to neste dagene hentes fra Entur. Uten nett vises rutetabellen.
     Legg appen på Hjem-skjermen: Del › Legg til på Hjem-skjerm. Mer info hos <a href="https://www.kolumbus.no/reise/rutetabeller/bat-og-ferje/byoyene/">Kolumbus</a> eller <a href="https://entur.no">Entur</a>.
   </p>
@@ -123,6 +123,14 @@ const D={
       sa:["08:45","09:45","10:45","11:45","12:45","13:45","14:45","15:45","16:45","17:45","18:45","19:45"],
       su:["09:45","10:45","12:45","13:45","14:45","15:45","16:45","17:45","18:45","19:45","20:45","21:45"]}
  },
+ f27:{ // Bilferje 898 fra 1. januar 2027, ca. 20 min
+  VS:{wd:["05:10","06:10","07:10","08:10","09:10","10:30","11:30","13:10","14:10","15:10","16:10","17:10","18:10","19:10","20:10","21:10","22:10"],
+      sa:["08:10","09:10","10:10","11:10","12:10","13:10","14:10","15:10","16:10","17:10","18:10","19:10"],
+      su:["09:10","10:10","11:10","13:10","14:10","15:10","16:10","17:10","18:10","19:10","20:10","21:10"]},
+  SV:{wd:["05:45","06:45","07:45","08:45","09:45","11:05","12:45","13:45","14:45","15:45","16:45","17:45","18:45","19:45","20:45","21:45","22:45"],
+      sa:["08:45","09:45","10:45","11:45","12:45","13:45","14:45","15:45","16:45","17:45","18:45","19:45"],
+      su:["09:45","10:45","11:45","13:45","14:45","15:45","16:45","17:45","18:45","19:45","20:45","21:45"]}
+ },
  b:{ // Hurtigbåt 800
   VS:{wd:[["00:10","00:40","xm"],["00:25","00:55","om"],["01:10","01:40","xm"],["01:25","01:55","om"],["05:15","05:25"],["06:35","06:50"],["07:35","07:50"],["08:35","08:50"],["10:25","11:00"],["12:45","13:00"],["13:25","14:00"],["14:25","15:00"],["15:25","16:00"],["16:25","17:00"],["17:25","18:00"],["18:45","19:00"],["19:30","20:30"],["21:25","22:00"],["22:30",null],["23:30","23:45"]],
       sa:[["00:25","00:55"],["01:40","02:10"],["03:10","03:40"],["06:05","06:15"],["07:00","07:15"],["07:40",null],["08:35","08:50"],["10:20","10:55"],["12:55","13:30"],["15:45","16:00"],["16:25","17:00"],["18:40","19:15"],["20:55","21:10"],["22:00","22:15"],["22:40",null],["23:40","23:55"]],
@@ -132,7 +140,7 @@ const D={
       su:[["00:15","00:25"],["01:30","01:40"],["03:00","03:10"],["06:30","07:00"],["07:45","07:55"],["10:10","10:20"],["12:45","12:55"],["15:15","15:45"],["16:15","16:25"],["18:30","18:40"],["20:00","20:55"],["21:30","22:00"],["22:30","22:40"]]}
  }
 };
-const add18=t=>{let m=toM(t)+18;return fmt(m)};
+const addM=(t,n)=>fmt(toM(t)+n);
 const toM=t=>{const[h,m]=t.split(":");return +h*60+ +m};
 const fmt=m=>String(Math.floor(m/60)%24).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 const DAYN=["søndag","mandag","tirsdag","onsdag","torsdag","fredag","lørdag"];
@@ -193,12 +201,15 @@ async function loadRT(){
       for(const c of sp.estimatedCalls||[]){
         const sj=c.serviceJourney, k=LINE[sj?.line?.publicCode]; if(!k)continue;
         const calls=sj[["a","b","c"][days.indexOf(c.date)]]; if(!calls)continue;
-        const vi=calls.findIndex(x=>VSTOPS.includes(x.quay?.stopPlace?.id)); if(vi<0)continue;
-        let bi=-1; for(let i=vi-1;i>=0;i--)if(isCity(calls[i].quay?.stopPlace)){bi=i;break}
-        let ai=-1; for(let i=vi+1;i<calls.length;i++)if(isCity(calls[i].quay?.stopPlace)){ai=i;break}
+        // Rundturer kan gå innom Vassøy to ganger: fra byen tas første Vassøy-anløp etter byen,
+        // til byen tas siste Vassøy-anløp før byen.
+        const isV=x=>VSTOPS.includes(x.quay?.stopPlace?.id), isC=x=>isCity(x.quay?.stopPlace);
         const trips=[];
-        if(bi>=0)trips.push(mkTrip(k,"SV",calls[bi],calls[vi],c.cancellation));
-        if(ai>=0)trips.push(mkTrip(k,"VS",calls[vi],calls[ai],c.cancellation));
+        const ci=calls.findIndex(isC); const vf=ci<0?-1:calls.findIndex((x,i)=>i>ci&&isV(x));
+        if(vf>=0)trips.push(mkTrip(k,"SV",calls[ci],calls[vf],c.cancellation));
+        let ce=-1; for(let i=calls.length-1;i>=0;i--)if(isC(calls[i])){ce=i;break}
+        let vl=-1; for(let i=ce-1;i>=0;i--)if(isV(calls[i])){vl=i;break}
+        if(vl>=0)trips.push(mkTrip(k,"VS",calls[vl],calls[ce],c.cancellation));
         for(const t of trips)m.set(`${t.k}|${t.dir}|${t.date}|${t.dep}`,t);
         for(const s of c.situations||[]){const t=pick(s.summary), d=pick(s.description); if(t||d)sit.set(t+d,{k,t,d})}
       }
@@ -213,8 +224,9 @@ function staticTrips(off){
   const dt=dateFor(off), t=dayType(dt), out=[];
   for(const k of ["f","b"]){
     if(type!=="all"&&type!==k)continue;
-    for(const r of D[k][dir][t.k]){
-      const [dep,arr,n]=typeof r==="string"?[r,add18(r)]:r;
+    const new27=k==="f"&&ymdOff(off)>="2027-01-01";
+    for(const r of D[new27?"f27":k][dir][t.k]){
+      const [dep,arr,n]=typeof r==="string"?[r,addM(r,new27?20:18)]:r;
       if(n==="xm"&&t.wd===1)continue;
       if(n==="om"&&t.wd!==1)continue;
       out.push({k,dep,arr,m:toM(dep)});
