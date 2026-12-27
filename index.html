@@ -52,6 +52,10 @@ li[data-i]{cursor:pointer}li[data-i]:active{background:color-mix(in srgb,var(--i
 .sh{width:100%;max-width:560px;background:var(--card);color:var(--ink);border-radius:20px 20px 0 0;padding:20px 20px calc(20px + env(safe-area-inset-bottom))}
 .sh h2{font:700 30px/1.1 "Barlow Condensed",sans-serif;margin:0 0 4px}
 .sh p{margin:6px 0;color:var(--mute)}
+#map{height:250px;border-radius:14px;margin-top:12px;background:light-dark(#dfe9ee,#12384d);z-index:0}
+.mapinfo{font-size:14px}
+.boat{background:none;border:0}
+.boat div{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:14px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .sh .go{display:block;text-align:center;margin:16px 0 8px;padding:14px;border-radius:14px;background:var(--sea);color:#fff;text-decoration:none;font-weight:600}
 .sh .sec{display:block;text-align:center;color:var(--bat);padding:8px}
 .sh button{width:100%;min-height:44px;margin-top:6px;border:1px solid var(--line);border-radius:14px;background:transparent;color:var(--ink);font:500 16px Barlow,sans-serif;cursor:pointer}
@@ -112,8 +116,8 @@ li.cx .tm{text-decoration:line-through;opacity:.6}
   <button class="pastbtn" id="pastbtn" hidden></button>
   <ol id="list"></ol>
   <div class="ov" id="ov" hidden><div class="sh" role="dialog" aria-modal="true" aria-labelledby="shT">
-    <h2 id="shT"></h2><div id="shB"></div>
-    <a class="go" id="shMap" href="#" target="_blank" rel="noopener">Se hvor båten er på havspor.no</a>
+    <h2 id="shT"></h2><div id="shB"></div><div id="map"></div><p class="mapinfo" id="mapInfo"></p>
+    <a class="go" id="shMap" href="#" target="_blank" rel="noopener">Åpne livekart på havspor.no</a>
     <a class="sec" id="shRoute" href="#" target="_blank" rel="noopener">Hele ruta på havspor.no</a>
     <button id="shX">Lukk</button>
   </div></div>
@@ -122,7 +126,7 @@ li.cx .tm{text-decoration:line-through;opacity:.6}
     Bilferja (rute 898) går fra Vassøy ferjekai, ca. 18 min (ca. 20 min med ny rute fra 1. januar 2027). Hurtigbåten (rute 800, Byøyene) går fra Vassøy hurtigbåtkai, og noen turer går en runde innom andre øyer først.
     Reserverutetabellen er kontrollert mot Kolumbus sine rutetabeller 27. desember 2026. Julaften, 1. og 2. juledag, nyttårsaften og 1. januar har egne tider.
     Avganger, forsinkelser og innstillinger for i dag og de to neste dagene hentes fra Entur. Uten nett vises rutetabellen.
-    Trykk på en avgang for å se hvor båten er (livekart fra havspor.no). Legg appen på Hjem-skjermen: Del › Legg til på Hjem-skjerm. Mer info hos <a href="https://www.kolumbus.no/reise/rutetabeller/bat-og-ferje/byoyene/">Kolumbus</a> eller <a href="https://entur.no">Entur</a>.
+    Trykk på en avgang for å se hvor båten er (posisjon fra Entur, eller livekartet på havspor.no). Legg appen på Hjem-skjermen: Del › Legg til på Hjem-skjerm. Mer info hos <a href="https://www.kolumbus.no/reise/rutetabeller/bat-og-ferje/byoyene/">Kolumbus</a> eller <a href="https://entur.no">Entur</a>.
   </p>
 </div>
 
@@ -193,13 +197,13 @@ function osloMidnightISO(){
   const off=Math.round((Date.UTC(o.y,o.mo-1,o.d,Math.floor(o.min/60),o.min%60,o.sec)-now.getTime())/60000);
   return new Date(Date.UTC(o.y,o.mo-1,o.d)-off*60000).toISOString();
 }
-function mkTrip(k,dir,depCall,arrCall,cx){
+function mkTrip(k,dir,depCall,arrCall,cx,sj){
   const aD=depCall.aimedDepartureTime||depCall.aimedArrivalTime, eD=depCall.expectedDepartureTime||depCall.expectedArrivalTime||aD;
   const eA=arrCall.expectedArrivalTime||arrCall.aimedArrivalTime||arrCall.aimedDepartureTime;
   const a=parts(new Date(aD)), e=parts(new Date(eD));
   const delay=Math.round((new Date(eD)-new Date(aD))/60000)||0;
   return {k,dir,date:ymd(a),dep:fmt(a.min),m:a.min,exp:fmt(e.min),delay,arr:eA?fmt(parts(new Date(eA)).min):null,
-    cx:!!(cx||depCall.cancellation||arrCall.cancellation),live:!!depCall.realtime};
+    cx:!!(cx||depCall.cancellation||arrCall.cancellation),live:!!depCall.realtime,sj};
 }
 async function loadRT(){
   $("rtt").textContent="Henter sanntid…";
@@ -222,10 +226,10 @@ async function loadRT(){
         const isV=x=>VSTOPS.includes(x.quay?.stopPlace?.id), isC=x=>isCity(x.quay?.stopPlace);
         const trips=[];
         const ci=calls.findIndex(isC); const vf=ci<0?-1:calls.findIndex((x,i)=>i>ci&&isV(x));
-        if(vf>=0)trips.push(mkTrip(k,"SV",calls[ci],calls[vf],c.cancellation));
+        if(vf>=0)trips.push(mkTrip(k,"SV",calls[ci],calls[vf],c.cancellation,sj.id));
         let ce=-1; for(let i=calls.length-1;i>=0;i--)if(isC(calls[i])){ce=i;break}
         let vl=-1; for(let i=ce-1;i>=0;i--)if(isV(calls[i])){vl=i;break}
-        if(vl>=0)trips.push(mkTrip(k,"VS",calls[vl],calls[ce],c.cancellation));
+        if(vl>=0)trips.push(mkTrip(k,"VS",calls[vl],calls[ce],c.cancellation,sj.id));
         for(const t of trips)m.set(`${t.k}|${t.dir}|${t.date}|${t.dep}`,t);
         for(const s of c.situations||[]){const t=pick(s.summary), d=pick(s.description); if(t||d)sit.set(t+d,{k,t,d})}
       }
@@ -348,8 +352,54 @@ function openSheet(x){
   $("shMap").href="https://havspor.no/?stop="+encodeURIComponent(HSTOP[x.k][dir]);
   $("shRoute").href="https://havspor.no/rute/"+(x.k==="f"?"898":"800");
   $("ov").hidden=false;
+  cur=x; showMap();
 }
-const closeSheet=()=>{$("ov").hidden=true};
+const closeSheet=()=>{$("ov").hidden=true;cur=null;clearInterval(mapTimer)};
+// ---- Kart med båtposisjon fra Entur (AIS) ----
+const LREF={f:"KOL:Line:8_5960",b:"KOL:Line:8_5200"};
+const PLACES=[["Vassøy",58.9984,5.7824],["Fiskepirterminalen",58.9723,5.7400]];
+let map=null, boatLayer=null, cur=null, mapTimer=null, lfLoading=null;
+function loadLeaflet(){
+  if(window.L)return Promise.resolve();
+  if(lfLoading)return lfLoading;
+  const css=document.createElement("link");css.rel="stylesheet";css.href="vendor/leaflet.css";document.head.appendChild(css);
+  return lfLoading=new Promise((ok,no)=>{const sc=document.createElement("script");sc.src="vendor/leaflet.js";sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)});
+}
+async function showMap(){
+  $("mapInfo").textContent="Henter posisjon…";
+  try{await loadLeaflet()}catch(e){$("mapInfo").textContent="Kartet kunne ikke lastes.";return}
+  if(!map){
+    map=L.map("map",{zoomControl:false,attributionControl:true}).setView([58.986,5.761],13);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+    for(const [n,la,lo] of PLACES)L.circleMarker([la,lo],{radius:6,color:"#0b2a3c",fillColor:"#fff",fillOpacity:1,weight:2}).addTo(map).bindTooltip(n,{permanent:true,direction:"top",offset:[0,-6]});
+    boatLayer=L.layerGroup().addTo(map);
+  }
+  setTimeout(()=>map.invalidateSize(),50);
+  clearInterval(mapTimer); await updateBoat(); mapTimer=setInterval(updateBoat,15000);
+}
+async function updateBoat(){
+  const x=cur; if(!x)return;
+  const q=`query($l:String){vehicles(lineRef:$l){vehicleId lastUpdated location{latitude longitude} bearing speed serviceJourney{id}}}`;
+  let v=[];
+  try{
+    const r=await fetch("https://api.entur.io/realtime/v2/vehicles/graphql",{method:"POST",headers:{"Content-Type":"application/json","ET-Client-Name":"privat-vassoyferje"},body:JSON.stringify({query:q,variables:{l:LREF[x.k]}})});
+    v=((await r.json()).data||{}).vehicles||[];
+  }catch(e){$("mapInfo").textContent="Fikk ikke hentet posisjon fra Entur.";return}
+  if(cur!==x)return;
+  v=v.filter(a=>a.location&&a.location.latitude).sort((a,b)=>new Date(b.lastUpdated)-new Date(a.lastUpdated));
+  const sj=x.rt&&x.rt.sj, mine=sj&&v.find(a=>a.serviceJourney&&a.serviceJourney.id===sj);
+  const fresh=v.filter(a=>Date.now()-new Date(a.lastUpdated)<45*60000);
+  const best=mine||fresh[0];
+  boatLayer.clearLayers();
+  if(!best){$("mapInfo").textContent=`Ingen posisjon for ${x.k==="f"?"bilferja":"hurtigbåten"} akkurat nå. Båten er trolig ved kai eller ikke i drift ennå.`;map.setView([58.986,5.761],13);return}
+  const ll=[best.location.latitude,best.location.longitude], col=x.k==="f"?"#e2533a":"#14a596";
+  const icon=L.divIcon({className:"boat",iconSize:[26,26],html:`<div style="background:${col};transform:rotate(${best.bearing||0}deg)">▲</div>`});
+  L.marker(ll,{icon}).addTo(boatLayer);
+  map.setView(ll,14);
+  const age=Math.max(0,Math.round((Date.now()-new Date(best.lastUpdated))/60000));
+  const kn=best.speed!=null?`, ${Math.round(best.speed*1.94384)} knop`:"";
+  $("mapInfo").textContent=(mine?"Denne turen":"Siste posisjon for "+(x.k==="f"?"bilferja":"hurtigbåten"))+`: oppdatert for ${age} min siden${kn}. Kilde: Entur.`;
+}
 $("shX").addEventListener("click",closeSheet);
 $("ov").addEventListener("click",e=>{if(e.target===$("ov"))closeSheet()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeSheet()});
