@@ -28,7 +28,8 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;
 padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .wrap{max-width:560px;margin:0 auto;padding:16px 16px 40px}
-.t{font:700 15px/1 "Barlow Condensed",sans-serif;letter-spacing:.02em;color:var(--mute);margin:6px 0 12px;display:flex;justify-content:space-between}
+.t{font:700 15px/1 "Barlow Condensed",sans-serif;letter-spacing:.02em;color:var(--mute);margin:6px 0 12px;display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#clock{font-size:24px;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
 .dir{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px}
 .dir b{font:700 26px/1.1 "Barlow Condensed",sans-serif;padding:8px 10px}
 .dir b:last-child{text-align:right}
@@ -91,7 +92,7 @@ li.cx .tm{text-decoration:line-through;opacity:.6}
 </head>
 <body>
 <div class="wrap">
-  <div class="t"><span>Vassøy ⇄ Stavanger</span><span id="clock"></span></div>
+  <div class="t"><span>Vassøy ⇄ Stavanger</span><span id="clock" role="timer" aria-live="off"></span></div>
   <div class="dir">
     <b id="from">Vassøy</b>
     <button class="swap" id="swap" aria-label="Bytt retning">⇄</button>
@@ -340,7 +341,6 @@ function timeHTML(x){
 }
 function render(){
   const o=oslo();
-  $("clock").textContent=fmt(o.min);
   $("from").textContent=dir==="VS"?"Vassøy":"Stavanger";
   $("to").textContent=dir==="VS"?"Stavanger":"Vassøy";
   for(const b of $("type").children)b.setAttribute("aria-pressed",b.dataset.v===type);
@@ -479,7 +479,15 @@ $("pastbtn").addEventListener("click",()=>{showPast=!showPast;store.set("vs-past
 $("day").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;dayOff=+b.dataset.v;renderDays();render()});
 $("rf").addEventListener("click",()=>{loadRT();loadAIS()});
 renderDays();render();loadRT();loadAIS();
-setInterval(()=>{if(!document.hidden)render()},20000);
+// Klokka går hvert sekund. Ny tavle tegnes når minuttet skifter, så nedtellingen følger klokka.
+let clockMin=-1;
+function tick(){
+  const o=oslo();
+  $("clock").textContent=fmt(o.min)+":"+String(o.sec).padStart(2,"0");
+  if(o.min!==clockMin){const first=clockMin<0;clockMin=o.min;if(!first)render()}
+  setTimeout(tick,1000-Date.now()%1000+5);
+}
+tick();
 setInterval(()=>{if(!document.hidden){loadRT();loadAIS()}},60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){renderDays();loadRT();loadAIS()}});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
