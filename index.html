@@ -303,7 +303,7 @@ function render(){
 
   const st=$("rt");
   st.className="rt"+(RTerr?" err":RT?" ok":"");
-  if(RTerr)$("rtt").textContent="Fikk ikke hentet sanntid. Viser rutetabell.";
+  if(RTerr)$("rtt").textContent=RT&&RT.days.includes(ymdOff(0))?`Ingen kontakt med Entur. Viser sist hentede tider (${ymd(parts(RTtime))===ymdOff(0)?"":"tidligere dag "}kl. ${fmt(parts(RTtime).min)}).`:"Fikk ikke hentet sanntid. Viser rutetabell.";
   else if(RT)$("rtt").textContent="Sanntid fra Entur, oppdatert "+fmt(parts(RTtime).min);
 
   const sits=SIT.filter(s=>type==="all"||s.k===type);
